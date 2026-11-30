@@ -25,6 +25,7 @@ interface Order {
   totalAmount?: number;
   status: string;
   paymentStatus?: string;
+  paymentMethod?: 'razorpay' | 'cod' | string;
   shippingAddress: {
     fullName: string;
     address: string;
@@ -44,6 +45,7 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'cod' | 'razorpay'>('all');
   const [isEditingPrices, setIsEditingPrices] = useState(false);
   const [editingPrices, setEditingPrices] = useState({
     subtotal: 0,
@@ -161,6 +163,38 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
     }
   };
 
+  const updateOrderPaymentStatus = async (orderId: string, paymentStatus: string) => {
+    const token = localStorage.getItem('adminToken');
+    try {
+      console.log('💳 Updating payment status:', { orderId, paymentStatus });
+
+      const response = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ paymentStatus }),
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        console.log('✅ Payment status updated successfully');
+        fetchOrders();
+        if (selectedOrder?._id === orderId) {
+          setSelectedOrder({ ...selectedOrder, paymentStatus });
+        }
+      } else {
+        console.error('Error updating payment status:', result.message);
+        alert(result.message || 'Failed to update payment status');
+      }
+    } catch (error) {
+      console.error('Error updating payment status:', error);
+      alert('Failed to update payment status');
+    }
+  };
+
   const startEditingPrices = () => {
     if (selectedOrder) {
       setEditingPrices({
@@ -273,24 +307,59 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
   return (
     <AdminLayout currentPage="orders" onNavigate={onNavigate}>
       <div className="max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold text-slate-900">Orders</h1>
-          <div className="flex gap-2">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900">Orders</h1>
+            <p className="text-xs text-slate-500 mt-1">Manage customer orders, track payments, and verify COD receipts</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center bg-white border border-slate-300 rounded-lg p-1 shadow-xs">
+              <button
+                onClick={() => setPaymentFilter('all')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  paymentFilter === 'all'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Orders ({orders.length})
+              </button>
+              <button
+                onClick={() => setPaymentFilter('cod')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  paymentFilter === 'cod'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                💵 COD ({orders.filter(o => o.paymentMethod === 'cod').length})
+              </button>
+              <button
+                onClick={() => setPaymentFilter('razorpay')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  paymentFilter === 'razorpay'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                💳 Prepaid ({orders.filter(o => o.paymentMethod !== 'cod').length})
+              </button>
+            </div>
             <button
               onClick={syncPayments}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+              className="bg-blue-600 text-white px-3.5 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1.5 text-xs font-semibold shadow-xs"
               title="Check Razorpay for pending orders"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
               Sync Payments
             </button>
             <button
               onClick={fetchOrders}
-              className="bg-slate-900 text-white px-4 py-2 rounded-lg hover:bg-slate-800 transition-colors"
+              className="bg-slate-900 text-white px-3.5 py-2 rounded-lg hover:bg-slate-800 transition-colors text-xs font-semibold shadow-xs"
             >
-              Refresh Orders
+              Refresh
             </button>
           </div>
         </div>
@@ -320,7 +389,10 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
                     Total
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                    Status
+                    Payment
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+                    Order Status
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
                     Date
@@ -331,26 +403,66 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-slate-200">
-                {orders.map((order) => (
-                  <tr key={order._id}>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">
-                      {order._id.slice(-8)}
+                {orders
+                  .filter(order => {
+                    if (paymentFilter === 'cod') return order.paymentMethod === 'cod';
+                    if (paymentFilter === 'razorpay') return order.paymentMethod !== 'cod';
+                    return true;
+                  })
+                  .map((order) => (
+                  <tr key={order._id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-slate-900">
+                      {order.orderNumber || order._id.slice(-8)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      {order.userId
-                        ? order.userId.fullName
-                        : order.shippingAddress?.fullName || 'Guest'}
+                      <div className="font-medium">
+                        {order.userId
+                          ? order.userId.fullName
+                          : order.shippingAddress?.fullName || 'Guest'}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {order.userId?.email || order.shippingAddress?.phone || ''}
+                      </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      ${(order.total || 0).toFixed(2)}
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-slate-900">
+                      ₹{(order.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getStatusColor(order.status)}`}>
+                      {order.paymentMethod === 'cod' ? (
+                        <div>
+                          <span className="px-2.5 py-0.5 inline-flex text-xs leading-5 font-bold rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                            💵 Cash on Delivery
+                          </span>
+                          <span className={`block text-[11px] font-semibold mt-0.5 ${
+                            order.paymentStatus === 'paid' ? 'text-green-700' : 'text-amber-700'
+                          }`}>
+                            {order.paymentStatus === 'paid' ? '✓ Payment Collected' : '⏳ Pay on Delivery'}
+                          </span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="px-2.5 py-0.5 inline-flex text-xs leading-5 font-bold rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
+                            💳 Online (Razorpay)
+                          </span>
+                          <span className={`block text-[11px] font-semibold mt-0.5 ${
+                            order.paymentStatus === 'paid' ? 'text-green-700' : 'text-slate-500'
+                          }`}>
+                            {order.paymentStatus === 'paid' ? '✓ Paid Online' : (order.paymentStatus || 'Pending')}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className={`px-2.5 py-1 inline-flex text-xs leading-5 font-bold rounded-full capitalize ${getStatusColor(order.status)}`}>
                         {order.status}
                       </span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      {new Date(order.createdAt).toLocaleDateString()}
+                    <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
+                      {new Date(order.createdAt).toLocaleDateString('en-IN', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric'
+                      })}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                       <button
@@ -395,6 +507,31 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
                 <div className="bg-slate-50 p-4 rounded-lg space-y-2">
                   <p><span className="font-medium">Order ID:</span> {selectedOrder.orderNumber || selectedOrder._id}</p>
                   <p><span className="font-medium">Date:</span> {new Date(selectedOrder.createdAt).toLocaleString()}</p>
+                  <p>
+                    <span className="font-medium">Payment Method:</span>{' '}
+                    <span className={`font-semibold ${selectedOrder.paymentMethod === 'cod' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                      {selectedOrder.paymentMethod === 'cod' ? '💵 Cash on Delivery (COD)' : '💳 Online Payment (Razorpay)'}
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <span className="font-medium">Payment Status:</span>{' '}
+                    <span className={`font-bold capitalize px-2 py-0.5 rounded text-xs ${
+                      selectedOrder.paymentStatus === 'paid'
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {selectedOrder.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
+                    </span>
+                    {selectedOrder.paymentStatus !== 'paid' && (
+                      <button
+                        onClick={() => updateOrderPaymentStatus(selectedOrder._id, 'paid')}
+                        className="ml-2 px-2.5 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-bold shadow-xs transition-colors"
+                        title="Mark payment as collected / received"
+                      >
+                        ✓ Mark as Paid
+                      </button>
+                    )}
+                  </div>
 
                   {!isEditingPrices && (
                     <>
@@ -515,7 +652,7 @@ export default function AdminOrdersPage({ onNavigate }: AdminOrdersPageProps) {
                           {item.quantity} x {item.size && `Size: ${item.size}`} {item.color && `| Color: ${item.color}`}
                         </p>
                       </div>
-                      <p className="font-medium">${(item.price * item.quantity).toFixed(2)}</p>
+                      <p className="font-medium">₹{(item.price * item.quantity).toFixed(2)}</p>
                     </div>
                   ))}
                 </div>

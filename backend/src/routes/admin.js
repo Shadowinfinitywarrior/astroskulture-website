@@ -365,7 +365,7 @@ router.get('/orders', async (req, res) => {
 
 router.put('/orders/:id/status', async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, paymentStatus } = req.body;
     
     const order = await Order.findById(req.params.id);
     if (!order) {
@@ -376,7 +376,12 @@ router.put('/orders/:id/status', async (req, res) => {
     }
 
     const oldStatus = order.status;
-    order.status = status;
+    if (status) {
+      order.status = status;
+    }
+    if (paymentStatus) {
+      order.paymentStatus = paymentStatus;
+    }
     order.updatedAt = Date.now();
     await order.save();
 
@@ -408,6 +413,45 @@ router.put('/orders/:id/status', async (req, res) => {
     res.status(400).json({
       success: false,
       message: 'Error updating order status',
+      error: error.message
+    });
+  }
+});
+
+router.put('/orders/:id/payment-status', async (req, res) => {
+  try {
+    const { paymentStatus } = req.body;
+    if (!paymentStatus) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment status is required'
+      });
+    }
+
+    const order = await Order.findByIdAndUpdate(
+      req.params.id,
+      { paymentStatus, updatedAt: Date.now() },
+      { new: true }
+    )
+      .populate('userId', 'email fullName')
+      .populate('items.productId', 'name images');
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: order
+    });
+  } catch (error) {
+    console.error('Error updating order payment status:', error);
+    res.status(400).json({
+      success: false,
+      message: 'Error updating payment status',
       error: error.message
     });
   }

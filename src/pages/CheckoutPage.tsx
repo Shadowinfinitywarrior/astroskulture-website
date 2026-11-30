@@ -728,11 +728,12 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
                     Payment Method
                   </label>
                   <div className="space-y-2.5">
+                    {/* Online Payment (Razorpay) */}
                     <label 
                       className={`flex items-start p-3.5 border rounded-xl cursor-pointer transition-all ${
                         paymentMethod === 'razorpay'
                           ? 'border-red-600 bg-red-50/40 ring-1 ring-red-600'
-                          : 'border-gray-200 hover:border-gray-300 bg-white'
+                          : 'border-gray-200 hover:border-gray-300 bg-white opacity-80'
                       }`}
                     >
                       <input
@@ -745,22 +746,31 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
                       />
                       <div className="ml-3 flex-1">
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-sm text-gray-900">Online Payment (Prepaid)</span>
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                            Fastest Delivery
-                          </span>
+                          <span className="font-semibold text-sm text-gray-900">Online Payment (Prepaid Gateway)</span>
+                          {paymentMethod === 'razorpay' ? (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                              Gateway Enabled
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                              Gateway Disabled
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Instant checkout via UPI (Google Pay, PhonePe, Paytm), Credit/Debit Cards, NetBanking.
+                          {paymentMethod === 'razorpay'
+                            ? "Instant checkout via UPI (GPay, PhonePe, Paytm), Cards, NetBanking. Cash on Delivery is disabled."
+                            : "Pay via UPI, Cards, NetBanking. (Switch here to enable online payment gateway)."}
                         </p>
                       </div>
                     </label>
 
+                    {/* Cash on Delivery (COD) */}
                     <label 
                       className={`flex items-start p-3.5 border rounded-xl cursor-pointer transition-all ${
                         paymentMethod === 'cod'
                           ? 'border-red-600 bg-red-50/40 ring-1 ring-red-600'
-                          : 'border-gray-200 hover:border-gray-300 bg-white'
+                          : 'border-gray-200 hover:border-gray-300 bg-white opacity-80'
                       }`}
                     >
                       <input
@@ -774,17 +784,38 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
                       <div className="ml-3 flex-1">
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-sm text-gray-900">Cash on Delivery (COD)</span>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
-                            Verified
-                          </span>
+                          {paymentMethod === 'cod' ? (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                              COD Enabled (Gateway Disabled)
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                              COD Disabled
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Pay with cash or UPI directly to delivery agent upon parcel arrival.
+                          {paymentMethod === 'cod'
+                            ? "Online payment gateway is completely bypassed & disabled. Pay cash or UPI directly to delivery courier upon arrival."
+                            : "Pay upon delivery. (Switch here to disable payment gateway and choose COD)."}
                         </p>
                       </div>
                     </label>
                   </div>
                 </div>
+
+                {/* Mutual Exclusivity Status Note */}
+                {paymentMethod === 'cod' ? (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
+                    <span className="font-bold text-amber-800 flex-shrink-0">COD Active:</span>
+                    <span>Payment gateway is disabled. You do not need to pay anything online now. Pay <strong>₹{finalTotal}</strong> directly upon parcel arrival.</span>
+                  </div>
+                ) : (
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900 flex items-start gap-2">
+                    <span className="font-bold text-blue-800 flex-shrink-0">Prepaid Active:</span>
+                    <span>Cash on Delivery is disabled. Proceed to pay <strong>₹{finalTotal}</strong> securely through the Razorpay payment gateway.</span>
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -794,8 +825,8 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
                   {loading 
                     ? "Processing..." 
                     : paymentMethod === 'cod'
-                      ? `Confirm Cash on Delivery Order (₹${finalTotal})`
-                      : `Proceed to Secure Pay ₹${finalTotal}`
+                      ? `Place Cash on Delivery Order (Pay ₹${finalTotal} on Delivery)`
+                      : `Proceed to Pay Online ₹${finalTotal}`
                   }
                 </button>
               </form>

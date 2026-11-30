@@ -104,6 +104,7 @@ export interface Order {
   total: number;
   status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  paymentMethod?: 'razorpay' | 'cod' | string;
   paymentId?: string;
   shippingAddress: Address;
   trackingNumber?: string;

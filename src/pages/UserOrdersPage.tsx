@@ -21,6 +21,7 @@ interface Order {
   total: number;
   status: 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  paymentMethod?: 'razorpay' | 'cod' | string;
   createdAt: string;
   items: OrderItem[];
   shippingAddress: {
@@ -169,12 +170,16 @@ const UserOrdersPage = ({ onNavigate }: { onNavigate: (page: string) => void }) 
                       })}
                     </p>
                   </div>
-                  <div className="flex gap-4 mt-2 md:mt-0">
-                    <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(order.status)}`}>
+                  <div className="flex flex-wrap gap-2 mt-2 md:mt-0 items-center">
+                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${getStatusColor(order.status)}`}>
                       {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
                     </span>
-                    <span className={`px-3 py-1 rounded-full text-sm font-medium ${getPaymentStatusColor(order.paymentStatus)}`}>
-                      Payment: {order.paymentStatus}
+                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                      order.paymentMethod === 'cod' 
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300' 
+                        : getPaymentStatusColor(order.paymentStatus)
+                    }`}>
+                      {order.paymentMethod === 'cod' ? '💵 Cash on Delivery (Pay on Arrival)' : `💳 Prepaid: ${order.paymentStatus}`}
                     </span>
                   </div>
                 </div>
