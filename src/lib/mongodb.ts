@@ -525,6 +525,12 @@ class ApiService {
     });
   }
 
+  async removeWaitingCart() {
+    return this.request('/payments/waiting-checkout', {
+      method: 'DELETE',
+    });
+  }
+
   async initiateCheckoutPayment(checkoutData: any) {
     return this.request('/payments/initiate-checkout', {
       method: 'POST',

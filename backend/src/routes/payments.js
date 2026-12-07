@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   trackWaitingCheckout,
+  removeWaitingCart,
   initiateCheckoutPayment,
   createRazorpayOrder,
   verifyPayment,
@@ -23,6 +24,7 @@ const router = express.Router();
 
 // Standard Checkout routes (Payment-First flow: no Order placed until payment verified)
 router.post('/waiting-checkout', auth, trackWaitingCheckout);
+router.delete('/waiting-checkout', auth, removeWaitingCart);
 router.post('/initiate-checkout', auth, initiateCheckoutPayment);
 router.post('/create-order', auth, createRazorpayOrder);
 router.post('/verify', auth, verifyPayment);

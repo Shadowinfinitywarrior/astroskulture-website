@@ -138,6 +138,7 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
     apiService.trackWaitingCheckout({
       waitingCheckoutId: waitingCheckoutId || undefined,
       sessionKey,
+      status: 'checkout_started',
       customer: {
         fullName: user.fullName || formData.fullName,
         email: user.email || formData.email,

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Settings from '../models/Settings.js';
+import WaitingCheckout from '../models/WaitingCheckout.js';
 
 export const getAllOrders = async (req, res) => {
   try {
@@ -83,10 +84,7 @@ export const getUserOrders = async (req, res) => {
     
     const filter = {
       userId: req.user.id,
-      $or: [
-        { paymentStatus: 'paid' },
-        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
-      ]
+      paymentStatus: 'paid'
     };
 
     const orders = await Order.find(filter)
@@ -118,9 +116,46 @@ export const getUserOrders = async (req, res) => {
 };
 
 export const createOrder = async (req, res) => {
+  try {
+    const { items, shippingAddress, paymentMethod, subtotal, tax, shipping, total } = req.body || {};
+
+    // Any COD or unverified checkout attempt goes into Waiting instead of placing an Order
+    if (Array.isArray(items) && items.length > 0) {
+      await WaitingCheckout.create({
+        userId: req.user ? req.user.id : undefined,
+        customer: {
+          fullName: shippingAddress?.fullName || req.user?.fullName || '',
+          email: req.user?.email || '',
+          phone: shippingAddress?.phone || req.user?.phone || ''
+        },
+        items: items.map(i => ({
+          productId: i.productId,
+          name: i.name,
+          price: i.price,
+          quantity: i.quantity || 1,
+          size: i.size,
+          color: i.color || '',
+          image: i.image || ''
+        })),
+        subtotal: Number(subtotal) || 0,
+        tax: Number(tax) || 0,
+        shipping: Number(shipping) || 0,
+        total: Number(total) || 0,
+        shippingAddress: shippingAddress || {},
+        status: paymentMethod === 'cod' ? 'cod_waiting' : 'checkout_started',
+        failureReason: paymentMethod === 'cod'
+          ? 'Cash on Delivery selected — online payment required to place order'
+          : 'Checkout initiated without completed online payment',
+        lastActivityAt: new Date()
+      }).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('Could not log unverified createOrder attempt to Waiting:', err.message);
+  }
+
   return res.status(400).json({
     success: false,
-    message: 'Cash on Delivery is disabled. Please complete online payment via the Razorpay payment gateway before an order can be placed.'
+    message: 'Cash on Delivery is disabled and orders cannot be placed without online payment. Your request has been moved to Waiting.'
   });
 };
 

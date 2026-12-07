@@ -248,23 +248,34 @@ const convertWaitingCheckoutToOrder = async (waitingCheckout, razorpayPaymentId,
 };
 
 /**
- * Record / update a user who proceeded to the checkout page before paying.
+ * Record / update a user who has items in cart or proceeded to checkout before paying.
  * POST /api/payments/waiting-checkout
  */
 export const trackWaitingCheckout = async (req, res) => {
   try {
-    const { waitingCheckoutId, sessionKey, items, shippingAddress, customer } = req.body;
+    const {
+      waitingCheckoutId,
+      sessionKey,
+      items,
+      shippingAddress,
+      customer,
+      status: requestedStatus = 'checkout_started'
+    } = req.body;
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'Cart items are required to track checkout'
+        message: 'Cart items are required to track waiting session'
       });
     }
 
     const { validatedItems, subtotal, tax, shipping, total } = await validateAndPriceCheckoutItems(items, {
       strictStockCheck: false
     });
+
+    const allowedInputStatus = ['in_cart', 'checkout_started', 'cod_waiting'].includes(requestedStatus)
+      ? requestedStatus
+      : 'checkout_started';
 
     const userId = req.user?._id || req.user?.id;
     let existing = null;
@@ -296,6 +307,14 @@ export const trackWaitingCheckout = async (req, res) => {
         existing.shippingAddress = { ...existing.shippingAddress, ...shippingAddress };
       }
       if (sessionKey) existing.sessionKey = sessionKey;
+
+      // Preserve later/more-specific failure stages unless advancing from in_cart -> checkout_started
+      if (existing.status === 'in_cart' && allowedInputStatus === 'checkout_started') {
+        existing.status = 'checkout_started';
+      } else if (allowedInputStatus === 'cod_waiting') {
+        existing.status = 'cod_waiting';
+      }
+
       existing.lastActivityAt = new Date();
       await existing.save();
 
@@ -315,7 +334,7 @@ export const trackWaitingCheckout = async (req, res) => {
       shipping,
       total,
       shippingAddress: shippingAddress || {},
-      status: 'checkout_started',
+      status: allowedInputStatus,
       lastActivityAt: new Date()
     });
 
@@ -327,7 +346,37 @@ export const trackWaitingCheckout = async (req, res) => {
     console.error('Error tracking waiting checkout:', error);
     res.status(400).json({
       success: false,
-      message: error.message || 'Failed to record checkout session'
+      message: error.message || 'Failed to record waiting session'
+    });
+  }
+};
+
+/**
+ * Remove user's cart-only waiting entry when they manually empty their cart.
+ * DELETE /api/payments/waiting-checkout
+ */
+export const removeWaitingCart = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id;
+    if (!userId) {
+      return res.json({ success: true });
+    }
+
+    await WaitingCheckout.deleteMany({
+      userId,
+      status: { $in: ['in_cart', 'checkout_started'] },
+      razorpayOrderId: { $exists: false }
+    });
+
+    res.json({
+      success: true,
+      message: 'Waiting cart cleared'
+    });
+  } catch (error) {
+    console.error('Error removing waiting cart:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to clear waiting cart'
     });
   }
 };

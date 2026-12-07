@@ -342,14 +342,11 @@ router.delete('/categories/:id', async (req, res) => {
   }
 });
 
-// Admin orders routes (only confirmed/paid orders, excluding unpaid/failed attempts)
+// Admin orders routes (only confirmed/paid orders, excluding unpaid/COD/failed attempts)
 router.get('/orders', async (req, res) => {
   try {
     const orders = await Order.find({
-      $or: [
-        { paymentStatus: 'paid' },
-        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
-      ]
+      paymentStatus: 'paid'
     })
       .populate('userId', 'email fullName phone')
       .populate('items.productId', 'name images')
@@ -711,10 +708,7 @@ router.delete('/users/:id', async (req, res) => {
 router.get('/stats', async (req, res) => {
   try {
     const paidOrderFilter = {
-      $or: [
-        { paymentStatus: 'paid' },
-        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
-      ]
+      paymentStatus: 'paid'
     };
     const [
       totalProducts,

@@ -50,7 +50,7 @@ interface WaitingCheckout {
   };
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
-  status: 'checkout_started' | 'payment_initiated' | 'payment_failed' | 'cancelled' | string;
+  status: 'in_cart' | 'checkout_started' | 'payment_initiated' | 'payment_failed' | 'cancelled' | 'cod_waiting' | string;
   failureReason?: string;
   attemptCount?: number;
   lastActivityAt?: string;
@@ -142,6 +142,18 @@ export default function AdminWaitingPage({ onNavigate }: AdminWaitingPageProps) 
 
   const getStatusBadge = (status: string) => {
     switch (status) {
+      case 'in_cart':
+        return (
+          <span className="px-2.5 py-1 inline-flex items-center gap-1 text-xs font-bold rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+            In Cart
+          </span>
+        );
+      case 'cod_waiting':
+        return (
+          <span className="px-2.5 py-1 inline-flex items-center gap-1 text-xs font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+            COD (Unpaid)
+          </span>
+        );
       case 'payment_failed':
         return (
           <span className="px-2.5 py-1 inline-flex items-center gap-1 text-xs font-bold rounded-full bg-red-100 text-red-800 border border-red-200">
@@ -210,7 +222,7 @@ export default function AdminWaitingPage({ onNavigate }: AdminWaitingPageProps) 
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Users who proceeded to checkout or opened the payment gateway without completing payment (no order placed)
+              Users still in cart, on COD, at checkout, or with failed/cancelled payments without completing online payment
             </p>
           </div>
 
@@ -238,7 +250,7 @@ export default function AdminWaitingPage({ onNavigate }: AdminWaitingPageProps) 
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
           <span>
-            Orders are only placed after successful online payment. Anyone listed here attempted checkout without paying — they are automatically removed from Waiting and added to <strong>Orders</strong> if they complete payment.
+            Orders are only placed after successful online payment. Customers still in their cart, who selected COD previously, or who abandoned/failed checkout are listed here and automatically move to <strong>Orders</strong> once payment succeeds.
           </span>
         </div>
 
@@ -247,8 +259,10 @@ export default function AdminWaitingPage({ onNavigate }: AdminWaitingPageProps) 
           <div className="flex flex-wrap items-center bg-white border border-slate-200 rounded-lg p-1 gap-1 shadow-xs">
             {[
               { id: 'all', label: `All (${waitingList.length})` },
+              { id: 'in_cart', label: `In Cart (${waitingList.filter(w => w.status === 'in_cart').length})` },
+              { id: 'cod_waiting', label: `COD (${waitingList.filter(w => w.status === 'cod_waiting').length})` },
               { id: 'checkout_started', label: `At Checkout (${waitingList.filter(w => w.status === 'checkout_started').length})` },
-              { id: 'payment_initiated', label: `Gateway Opened (${waitingList.filter(w => w.status === 'payment_initiated').length})` },
+              { id: 'payment_initiated', label: `Gateway (${waitingList.filter(w => w.status === 'payment_initiated').length})` },
               { id: 'payment_failed', label: `Failed (${waitingList.filter(w => w.status === 'payment_failed').length})` },
               { id: 'cancelled', label: `Cancelled (${waitingList.filter(w => w.status === 'cancelled').length})` },
             ].map((tab) => (

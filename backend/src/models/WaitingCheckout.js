@@ -73,8 +73,8 @@ const waitingCheckoutSchema = new mongoose.Schema(
     razorpayPaymentId: String,
     status: {
       type: String,
-      enum: ['checkout_started', 'payment_initiated', 'payment_failed', 'cancelled', 'converted'],
-      default: 'checkout_started',
+      enum: ['in_cart', 'checkout_started', 'payment_initiated', 'payment_failed', 'cancelled', 'cod_waiting', 'converted'],
+      default: 'in_cart',
       index: true
     },
     failureReason: {
