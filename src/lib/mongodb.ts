@@ -310,6 +310,23 @@ class ApiService {
     return this.request('/admin/orders', {}, true);
   }
 
+  async adminGetWaitingCheckouts(status?: string) {
+    const query = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(`/admin/waiting${query}`, {}, true);
+  }
+
+  async adminDeleteWaitingCheckout(id: string) {
+    return this.request(`/admin/waiting/${id}`, {
+      method: 'DELETE',
+    }, true);
+  }
+
+  async adminClearWaitingCheckouts() {
+    return this.request('/admin/waiting', {
+      method: 'DELETE',
+    }, true);
+  }
+
   async adminUpdateOrderStatus(id: string, status: string) {
     return this.request(`/admin/orders/${id}/status`, {
       method: 'PUT',
@@ -498,6 +515,20 @@ class ApiService {
   async markReviewHelpful(reviewId: string) {
     return this.request(`/reviews/${reviewId}/helpful`, {
       method: 'POST',
+    });
+  }
+
+  async trackWaitingCheckout(checkoutData: any) {
+    return this.request('/payments/waiting-checkout', {
+      method: 'POST',
+      body: JSON.stringify(checkoutData),
+    });
+  }
+
+  async initiateCheckoutPayment(checkoutData: any) {
+    return this.request('/payments/initiate-checkout', {
+      method: 'POST',
+      body: JSON.stringify(checkoutData),
     });
   }
 

@@ -76,7 +76,7 @@ export function PolicyPage({ type }: PolicyPageProps) {
           </ul>
           <h2 className="text-lg font-bold text-gray-900 mt-6">2. Shipping Charges</h2>
           <p>
-            <strong>Free Shipping</strong> is automatically applied to all prepaid and COD orders with a cart subtotal of ₹999 or above Pan-India. For orders below ₹999, a flat shipping fee of ₹99 is applied at checkout.
+            <strong>Free Shipping</strong> is automatically applied to all prepaid orders with a cart subtotal of ₹999 or above Pan-India. For orders below ₹999, a flat shipping fee of ₹99 is applied at checkout.
           </p>
           <h2 className="text-lg font-bold text-gray-900 mt-6">3. Order Tracking</h2>
           <p>
@@ -107,7 +107,7 @@ export function PolicyPage({ type }: PolicyPageProps) {
           </p>
           <h2 className="text-lg font-bold text-gray-900 mt-6">3. Refund Timeline</h2>
           <p>
-            Prepaid refunds are credited back to the original payment source (UPI/Card/Netbanking) within 5–7 banking days of reverse pickup verification. For COD orders, refund is issued via UPI or bank transfer.
+            Prepaid refunds are credited back to the original payment source (UPI/Card/Netbanking) within 5–7 banking days of reverse pickup verification.
           </p>
         </div>
       ),

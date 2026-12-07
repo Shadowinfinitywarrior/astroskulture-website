@@ -32,6 +32,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then(m => ({ defa
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
 const AdminProductsPage = lazy(() => import('./pages/admin/AdminProductsPage'));
 const AdminOrdersPage = lazy(() => import('./pages/admin/AdminOrdersPage'));
+const AdminWaitingPage = lazy(() => import('./pages/admin/AdminWaitingPage'));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
 const AdminCategoriesPage = lazy(() => import('./pages/admin/AdminCategoriesPage'));
 const AdminBannersPage = lazy(() => import('./pages/admin/AdminBannersPage'));
@@ -67,6 +68,8 @@ function AppContent() {
         setCurrentPage('admin-products');
       } else if (path === '/admin/orders') {
         setCurrentPage('admin-orders');
+      } else if (path === '/admin/waiting') {
+        setCurrentPage('admin-waiting');
       } else if (path === '/admin/users') {
         setCurrentPage('admin-users');
       } else if (path === '/admin/categories') {
@@ -173,6 +176,7 @@ function AppContent() {
         'admin-dashboard': '/admin',
         'admin-products': '/admin/products',
         'admin-orders': '/admin/orders',
+        'admin-waiting': '/admin/waiting',
         'admin-users': '/admin/users',
         'admin-categories': '/admin/categories',
         'admin-banners': '/admin/banners',
@@ -321,6 +325,8 @@ function AdminRoutes({ currentPage, onNavigate }: { currentPage: string; onNavig
             return <AdminProductsPage onNavigate={onNavigate} />;
           case 'admin-orders':
             return <AdminOrdersPage onNavigate={onNavigate} />;
+          case 'admin-waiting':
+            return <AdminWaitingPage onNavigate={onNavigate} />;
           case 'admin-users':
             return <AdminUsersPage onNavigate={onNavigate} />;
           case 'admin-categories':

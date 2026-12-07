@@ -1,6 +1,6 @@
 import { ReactNode, useState, useEffect } from 'react';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
-import { LogOut, Package, ShoppingCart, Users, Home, Menu, X, Grid3x3, Image as ImageIcon, BookOpen, BarChart3, Settings, Palette } from 'lucide-react';
+import { LogOut, Package, ShoppingCart, Users, Home, Menu, X, Grid3x3, Image as ImageIcon, BookOpen, BarChart3, Settings, Palette, Clock } from 'lucide-react';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -39,6 +39,7 @@ export default function AdminLayout({ children, currentPage, onNavigate }: Admin
     { name: 'Dashboard', icon: Home, page: 'dashboard', target: 'admin-dashboard' },
     { name: 'Products', icon: Package, page: 'products', target: 'admin-products' },
     { name: 'Orders', icon: ShoppingCart, page: 'orders', target: 'admin-orders' },
+    { name: 'Waiting', icon: Clock, page: 'waiting', target: 'admin-waiting' },
     { name: 'Users', icon: Users, page: 'users', target: 'admin-users' },
     { name: 'Categories', icon: Grid3x3, page: 'categories', target: 'admin-categories' },
     { name: 'Banners', icon: ImageIcon, page: 'banners', target: 'admin-banners' },

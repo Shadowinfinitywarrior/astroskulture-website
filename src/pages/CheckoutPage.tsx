@@ -60,10 +60,18 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
   const { items, clearCart, cartTotal } = useCart();
   const { user, addAddress } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [error, setError] = useState("");
   const [selectedAddress, setSelectedAddress] = useState < string > ("new");
   const [razorpayKeyId, setRazorpayKeyId] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
+  const [waitingCheckoutId, setWaitingCheckoutId] = useState<string | null>(() => localStorage.getItem('currentWaitingCheckoutId'));
+  const [sessionKey] = useState<string>(() => {
+    const existing = sessionStorage.getItem('checkoutSessionKey');
+    if (existing) return existing;
+    const created = crypto.randomUUID();
+    sessionStorage.setItem('checkoutSessionKey', created);
+    return created;
+  });
   const [settings, setSettings] = useState < AppSettings > ({
     gstPercentage: 18,
     gstEnabled: true,
@@ -123,6 +131,37 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
     };
   }, []);
 
+  // Track user entering checkout in Waiting list (until payment succeeds)
+  useEffect(() => {
+    if (!user || items.length === 0) return;
+
+    apiService.trackWaitingCheckout({
+      waitingCheckoutId: waitingCheckoutId || undefined,
+      sessionKey,
+      customer: {
+        fullName: user.fullName || formData.fullName,
+        email: user.email || formData.email,
+        phone: user.phone || formData.phone
+      },
+      items: items.map(item => ({
+        productId: item.productId,
+        name: item.name,
+        price: item.discountPrice || item.price,
+        quantity: item.quantity,
+        size: item.size,
+        color: item.color,
+        image: item.image
+      }))
+    }).then((res: any) => {
+      if (res?.success && res?.data?._id) {
+        setWaitingCheckoutId(res.data._id);
+        localStorage.setItem('currentWaitingCheckoutId', res.data._id);
+      }
+    }).catch((err) => {
+      console.warn('Could not register waiting checkout:', err);
+    });
+  }, [user?._id, items.length]);
+
   const loadSettings = async () => {
     try {
       const result = await apiService.getSettings();
@@ -176,62 +215,107 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
     }
   };
 
-  const handlePaymentSuccess = async (response: any) => {
+  const handlePaymentSuccess = async (response: any, activeWaitingId?: string, activeRzpOrderId?: string) => {
+    const resolvedWaitingId = activeWaitingId || waitingCheckoutId || localStorage.getItem('currentWaitingCheckoutId');
+    const resolvedRzpOrderId = response.razorpay_order_id || activeRzpOrderId || localStorage.getItem('currentRazorpayOrderId');
+
     try {
+      setVerifyingPayment(true);
       setLoading(true);
       setError("");
 
-      const orderId = localStorage.getItem('currentOrderId');
-      if (!orderId) {
-        throw new Error('Order ID not found. Please refresh and try again.');
+      if (!resolvedWaitingId && !resolvedRzpOrderId) {
+        throw new Error('Checkout session not found. Please refresh and try again.');
       }
 
       if (!response.razorpay_payment_id || !response.razorpay_order_id || !response.razorpay_signature) {
         throw new Error('Invalid payment response from Razorpay');
       }
 
-      console.log('🔄 Verifying payment...', { orderId, paymentId: response.razorpay_payment_id });
+      console.log('🔄 Verifying payment...', { waitingCheckoutId: resolvedWaitingId, paymentId: response.razorpay_payment_id });
 
       const verifyResult = await apiService.verifyPayment({
-        orderId,
+        waitingCheckoutId: resolvedWaitingId,
         razorpayPaymentId: response.razorpay_payment_id,
         razorpayOrderId: response.razorpay_order_id,
         razorpaySignature: response.razorpay_signature
       });
 
-      if (verifyResult.success) {
-        console.log('✅ Payment verified successfully');
+      if (verifyResult.success && verifyResult.data?._id) {
+        console.log('✅ Payment verified & order placed:', verifyResult.data._id);
+
+        if (formData.saveAddress && user && selectedAddress === "new") {
+          try {
+            await addAddress({
+              fullName: formData.fullName,
+              flatHouseNumber: formData.flatHouseNumber,
+              areaStreetSector: formData.areaStreetSector,
+              landmark: formData.landmark,
+              address: formData.address,
+              city: formData.city,
+              state: formData.state,
+              postalCode: formData.postalCode,
+              country: formData.country,
+              phone: formData.phone,
+              isDefault: user.addresses.length === 0
+            } as any);
+          } catch (addrError) {
+            console.warn('Failed to save address:', addrError);
+          }
+        }
+
+        localStorage.removeItem('currentWaitingCheckoutId');
+        localStorage.removeItem('currentRazorpayOrderId');
         localStorage.removeItem('currentOrderId');
+        setWaitingCheckoutId(null);
         clearCart();
-        onNavigate('order-confirmation', { orderId });
+        onNavigate('order-confirmation', { orderId: verifyResult.data._id });
       } else {
         throw new Error(verifyResult.message || 'Payment verification failed on server');
       }
     } catch (err) {
       console.error('❌ Payment verification error:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Payment verification failed. Please contact support.';
-      setError(errorMessage);
+      const errorMessage = err instanceof Error ? err.message : 'Payment verification failed. Your order was not placed.';
+      if (resolvedWaitingId || resolvedRzpOrderId) {
+        await apiService.recordPaymentFailure({
+          waitingCheckoutId: resolvedWaitingId,
+          razorpayOrderId: resolvedRzpOrderId,
+          razorpayPaymentId: response?.razorpay_payment_id || null,
+          status: 'payment_failed',
+          reason: errorMessage
+        }).catch(() => {});
+      }
+      setError(`${errorMessage} (Order was not placed.)`);
     } finally {
+      setVerifyingPayment(false);
       setLoading(false);
     }
   };
 
-  const handlePaymentFailure = async (error: any) => {
+  const handlePaymentFailure = async (errObj: any, activeWaitingId?: string, activeRzpOrderId?: string) => {
+    const reasonText = errObj?.error?.description || errObj?.description || errObj?.error?.reason || errObj?.reason || 'Payment failed';
+    const paymentId = errObj?.error?.metadata?.payment_id || errObj?.razorpay_payment_id || null;
+    const resolvedWaitingId = activeWaitingId || waitingCheckoutId || localStorage.getItem('currentWaitingCheckoutId');
+    const resolvedRzpOrderId = activeRzpOrderId || errObj?.error?.metadata?.order_id || localStorage.getItem('currentRazorpayOrderId');
+
     try {
-      console.error('❌ Payment failed:', error);
-      const orderId = localStorage.getItem('currentOrderId');
-      if (orderId) {
+      console.error('❌ Payment failed:', errObj);
+      if (resolvedWaitingId || resolvedRzpOrderId) {
         await apiService.recordPaymentFailure({
-          orderId,
-          razorpayPaymentId: error?.razorpay_payment_id || null,
-          reason: error?.reason || error?.description || 'Unknown error'
+          waitingCheckoutId: resolvedWaitingId,
+          razorpayOrderId: resolvedRzpOrderId,
+          razorpayPaymentId: paymentId,
+          status: 'payment_failed',
+          reason: reasonText
         });
-        localStorage.removeItem('currentOrderId');
       }
     } catch (err) {
       console.error('Error recording payment failure:', err);
+    } finally {
+      setLoading(false);
+      setVerifyingPayment(false);
     }
-    setError(error?.description || 'Payment failed. Please try again.');
+    setError(`Payment failed: ${reasonText}. Your order was NOT placed. Please complete payment to place your order.`);
   };
 
   const validateForm = (): string | null => {
@@ -259,8 +343,8 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
         throw new Error(validationError);
       }
 
-      if (paymentMethod === 'razorpay' && !razorpayKeyId) {
-        throw new Error('Razorpay is not configured. Please choose Cash on Delivery or contact support.');
+      if (!razorpayKeyId) {
+        throw new Error('Payment gateway is not configured. Please contact support.');
       }
 
       let tax = 0;
@@ -282,22 +366,25 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
       }
 
       const total = cartTotal + tax + shipping;
-
       const eventId = crypto.randomUUID();
 
-      const orderData = {
+      const checkoutPayload = {
+        waitingCheckoutId: waitingCheckoutId || undefined,
+        sessionKey,
+        customer: {
+          fullName: formData.fullName,
+          email: formData.email,
+          phone: formData.phone
+        },
         items: items.map(item => ({
           productId: item.productId,
           name: item.name,
           price: item.discountPrice || item.price,
           quantity: item.quantity,
           size: item.size,
-          color: item.color
+          color: item.color,
+          image: item.image
         })),
-        subtotal: cartTotal,
-        tax,
-        shipping,
-        total,
         shippingAddress: {
           fullName: formData.fullName,
           flatHouseNumber: formData.flatHouseNumber,
@@ -310,88 +397,36 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
           country: formData.country,
           phone: formData.phone
         },
-        paymentMethod,
-        paymentStatus: 'pending' as const,
         eventId,
         fbp: getCookie('_fbp'),
         fbc: getCookie('_fbc')
       };
 
-      console.log('📦 Creating order...');
-      const orderResponse = await apiService.createOrder(orderData);
-
-      if (!orderResponse.success) {
-        throw new Error(orderResponse.message || 'Failed to create order');
-      }
-
-      const orderId = orderResponse.data._id;
-      localStorage.setItem('currentOrderId', orderId);
-      console.log('✅ Order created:', orderId);
-
-      // Handle Cash on Delivery (COD) Order Flow
-      if (paymentMethod === 'cod') {
-        if (formData.saveAddress && user) {
-          try {
-            await addAddress({
-              fullName: formData.fullName,
-              flatHouseNumber: formData.flatHouseNumber,
-              areaStreetSector: formData.areaStreetSector,
-              landmark: formData.landmark,
-              address: formData.address,
-              city: formData.city,
-              state: formData.state,
-              postalCode: formData.postalCode,
-              country: formData.country,
-              phone: formData.phone,
-              isDefault: false
-            });
-          } catch (addrErr) {
-            console.warn('Could not auto-save address:', addrErr);
-          }
-        }
-
-        clearCart();
-        trackEcommerce('purchase', items.map(item => ({
-          id: `${item.productId}_${item.size}`,
-          groupId: item.productId,
-          name: item.name,
-          price: item.discountPrice || item.price,
-          quantity: item.quantity,
-          variant: item.size
-        })), {
-          transactionId: orderResponse.data.orderNumber,
-          value: total,
-          currency: 'INR'
-        });
-
-        setLoading(false);
-        onNavigate('order-confirmation', { orderId });
-        return;
-      }
-
-      console.log('🔗 Creating Razorpay payment order...');
-      const paymentOrderData = await apiService.createPaymentOrder({
-        orderId,
-        amount: total,
-        currency: 'INR'
-      });
+      console.log('🔗 Initiating Razorpay checkout session (order only placed after payment)...');
+      const paymentOrderData = await apiService.initiateCheckoutPayment(checkoutPayload);
 
       if (!paymentOrderData.success) {
-        throw new Error(paymentOrderData.message || 'Failed to create payment order');
+        throw new Error(paymentOrderData.message || 'Failed to initiate payment');
       }
 
-      console.log('✅ Payment order created:', paymentOrderData.data.id);
+      const activeWaitingId = paymentOrderData.data.waitingCheckoutId;
+      const activeRzpOrderId = paymentOrderData.data.id;
+      setWaitingCheckoutId(activeWaitingId);
+      localStorage.setItem('currentWaitingCheckoutId', activeWaitingId);
+      localStorage.setItem('currentRazorpayOrderId', activeRzpOrderId);
+
+      console.log('✅ Razorpay order created:', activeRzpOrderId);
 
       const options: RazorpayCheckout = {
         key_id: razorpayKeyId,
-        order_id: paymentOrderData.data.id,
+        order_id: activeRzpOrderId,
         name: 'Astro Skulture',
-        description: `Order #${orderResponse.data.orderNumber}`,
+        description: `Astros Kulture Checkout`,
         amount: paymentOrderData.data.amount,
         currency: paymentOrderData.data.currency,
         email: formData.email,
         contact: formData.phone,
-        handler: handlePaymentSuccess,
+        handler: (resp) => handlePaymentSuccess(resp, activeWaitingId, activeRzpOrderId),
         prefill: {
           name: formData.fullName,
           email: formData.email,
@@ -401,15 +436,25 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
           color: '#ef4444'
         },
         modal: {
-          ondismiss: () => {
+          ondismiss: async () => {
+            try {
+              await apiService.recordPaymentFailure({
+                waitingCheckoutId: activeWaitingId,
+                razorpayOrderId: activeRzpOrderId,
+                status: 'cancelled',
+                reason: 'Payment window closed by user before completing payment'
+              });
+            } catch (e) {
+              console.warn('Could not log dismissed payment:', e);
+            }
             setLoading(false);
-            setError("Payment cancelled");
+            setError("Payment was cancelled. Your order was NOT placed. Complete payment to confirm your order.");
           }
         }
       };
 
       const razorpay = new window.Razorpay(options);
-      razorpay.on('payment.failed', handlePaymentFailure);
+      razorpay.on('payment.failed', (err: any) => handlePaymentFailure(err, activeWaitingId, activeRzpOrderId));
 
       // TRK-05: Track AddPaymentInfo when Razorpay modal opens
       trackEcommerce(
@@ -426,30 +471,10 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
       );
 
       razorpay.open();
-
-      if (formData.saveAddress && user && selectedAddress === "new") {
-        try {
-          await addAddress({
-            fullName: formData.fullName,
-            flatHouseNumber: formData.flatHouseNumber,
-            areaStreetSector: formData.areaStreetSector,
-            landmark: formData.landmark,
-            address: formData.address,
-            city: formData.city,
-            state: formData.state,
-            postalCode: formData.postalCode,
-            country: formData.country,
-            isDefault: user.addresses.length === 0
-          } as any);
-        } catch (addrError) {
-          console.warn('Failed to save address:', addrError);
-        }
-      }
+      setLoading(false);
     } catch (err) {
       console.error('Checkout error:', err);
-      setError(err instanceof Error ? err.message : 'Failed to process order');
-      localStorage.removeItem('currentOrderId');
-    } finally {
+      setError(err instanceof Error ? err.message : 'Failed to initiate payment');
       setLoading(false);
     }
   };
@@ -722,111 +747,40 @@ export function CheckoutPage({ onNavigate }: { onNavigate: (path: string, params
                   </div>
                 )}
 
-                {/* Payment Method Selector */}
+                {/* Payment Method: Online Payment Gateway Only */}
                 <div className="pt-2">
                   <label className="block text-sm font-bold text-gray-900 mb-2">
                     Payment Method
                   </label>
-                  <div className="space-y-2.5">
-                    {/* Online Payment (Razorpay) */}
-                    <label 
-                      className={`flex items-start p-3.5 border rounded-xl cursor-pointer transition-all ${
-                        paymentMethod === 'razorpay'
-                          ? 'border-red-600 bg-red-50/40 ring-1 ring-red-600'
-                          : 'border-gray-200 hover:border-gray-300 bg-white opacity-80'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        value="razorpay"
-                        checked={paymentMethod === 'razorpay'}
-                        onChange={() => setPaymentMethod('razorpay')}
-                        className="mt-1 w-4 h-4 text-red-600 accent-red-600"
-                      />
-                      <div className="ml-3 flex-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-sm text-gray-900">Online Payment (Prepaid Gateway)</span>
-                          {paymentMethod === 'razorpay' ? (
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                              Gateway Enabled
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                              Gateway Disabled
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          {paymentMethod === 'razorpay'
-                            ? "Instant checkout via UPI (GPay, PhonePe, Paytm), Cards, NetBanking. Cash on Delivery is disabled."
-                            : "Pay via UPI, Cards, NetBanking. (Switch here to enable online payment gateway)."}
-                        </p>
-                      </div>
-                    </label>
-
-                    {/* Cash on Delivery (COD) */}
-                    <label 
-                      className={`flex items-start p-3.5 border rounded-xl cursor-pointer transition-all ${
-                        paymentMethod === 'cod'
-                          ? 'border-red-600 bg-red-50/40 ring-1 ring-red-600'
-                          : 'border-gray-200 hover:border-gray-300 bg-white opacity-80'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        value="cod"
-                        checked={paymentMethod === 'cod'}
-                        onChange={() => setPaymentMethod('cod')}
-                        className="mt-1 w-4 h-4 text-red-600 accent-red-600"
-                      />
-                      <div className="ml-3 flex-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-sm text-gray-900">Cash on Delivery (COD)</span>
-                          {paymentMethod === 'cod' ? (
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                              COD Enabled (Gateway Disabled)
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                              COD Disabled
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          {paymentMethod === 'cod'
-                            ? "Online payment gateway is completely bypassed & disabled. Pay cash or UPI directly to delivery courier upon arrival."
-                            : "Pay upon delivery. (Switch here to disable payment gateway and choose COD)."}
-                        </p>
-                      </div>
-                    </label>
+                  <div className="p-4 border border-red-600 bg-red-50/40 ring-1 ring-red-600 rounded-xl">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-sm text-gray-900">Online Payment (Razorpay Gateway)</span>
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        Prepaid Only
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600 mt-1">
+                      Pay securely via UPI (GPay, PhonePe, Paytm), Credit/Debit Cards, NetBanking, or Wallets. Your order will be placed immediately after payment confirmation.
+                    </p>
                   </div>
                 </div>
 
-                {/* Mutual Exclusivity Status Note */}
-                {paymentMethod === 'cod' ? (
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
-                    <span className="font-bold text-amber-800 flex-shrink-0">COD Active:</span>
-                    <span>Payment gateway is disabled. You do not need to pay anything online now. Pay <strong>₹{finalTotal}</strong> directly upon parcel arrival.</span>
-                  </div>
-                ) : (
-                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900 flex items-start gap-2">
-                    <span className="font-bold text-blue-800 flex-shrink-0">Prepaid Active:</span>
-                    <span>Cash on Delivery is disabled. Proceed to pay <strong>₹{finalTotal}</strong> securely through the Razorpay payment gateway.</span>
+                {verifyingPayment && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900 font-semibold">
+                    Verifying payment and confirming your order... Please do not close this page.
                   </div>
                 )}
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || verifyingPayment}
                   className="w-full bg-gray-950 hover:bg-black text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {loading 
-                    ? "Processing..." 
-                    : paymentMethod === 'cod'
-                      ? `Place Cash on Delivery Order (Pay ₹${finalTotal} on Delivery)`
-                      : `Proceed to Pay Online ₹${finalTotal}`
+                  {verifyingPayment
+                    ? "Confirming Payment..."
+                    : loading
+                      ? "Opening Payment Gateway..."
+                      : `Proceed to Pay ₹${finalTotal}`
                   }
                 </button>
               </form>

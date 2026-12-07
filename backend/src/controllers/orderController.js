@@ -81,13 +81,21 @@ export const getUserOrders = async (req, res) => {
   try {
     const { page = 1, limit = 10 } = req.query;
     
-    const orders = await Order.find({ userId: req.user.id })
+    const filter = {
+      userId: req.user.id,
+      $or: [
+        { paymentStatus: 'paid' },
+        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
+      ]
+    };
+
+    const orders = await Order.find(filter)
       .populate('items.productId', 'name images slug')
       .sort({ createdAt: -1 })
       .limit(limit * 1)
       .skip((page - 1) * limit);
 
-    const total = await Order.countDocuments({ userId: req.user.id });
+    const total = await Order.countDocuments(filter);
 
     res.json({
       success: true,
@@ -110,6 +118,13 @@ export const getUserOrders = async (req, res) => {
 };
 
 export const createOrder = async (req, res) => {
+  return res.status(400).json({
+    success: false,
+    message: 'Cash on Delivery is disabled. Please complete online payment via the Razorpay payment gateway before an order can be placed.'
+  });
+};
+
+export const _legacyCreateOrderDisabled = async (req, res) => {
   const isReplicaSet = Boolean(
     mongoose.connection?.client?.topology?.description?.setName ||
     mongoose.connection?.client?.topology?.s?.replicaSet

@@ -7,6 +7,7 @@ import User from '../models/User.js';
 import Category from '../models/Category.js';
 import DeletedProduct from '../models/DeletedProduct.js';
 import CustomDesign from '../models/CustomDesign.js';
+import WaitingCheckout from '../models/WaitingCheckout.js';
 import { invalidateHomepageCache } from './homepage.js';
 
 const router = express.Router();
@@ -341,10 +342,15 @@ router.delete('/categories/:id', async (req, res) => {
   }
 });
 
-// Admin orders routes
+// Admin orders routes (only confirmed/paid orders, excluding unpaid/failed attempts)
 router.get('/orders', async (req, res) => {
   try {
-    const orders = await Order.find()
+    const orders = await Order.find({
+      $or: [
+        { paymentStatus: 'paid' },
+        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
+      ]
+    })
       .populate('userId', 'email fullName phone')
       .populate('items.productId', 'name images')
       .sort({ createdAt: -1 });
@@ -358,6 +364,74 @@ router.get('/orders', async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Error fetching orders',
+      error: error.message
+    });
+  }
+});
+
+// Admin Waiting Checkouts routes (users who proceeded for checkout / payment but did not pay)
+router.get('/waiting', async (req, res) => {
+  try {
+    const { status } = req.query;
+    const filter = {
+      status: status && status !== 'all' ? status : { $ne: 'converted' }
+    };
+
+    const waitingList = await WaitingCheckout.find(filter)
+      .populate('userId', 'email fullName phone')
+      .populate('items.productId', 'name images slug')
+      .sort({ lastActivityAt: -1, updatedAt: -1 })
+      .lean();
+
+    res.json({
+      success: true,
+      data: waitingList
+    });
+  } catch (error) {
+    console.error('Error fetching waiting checkouts:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching waiting checkouts',
+      error: error.message
+    });
+  }
+});
+
+router.delete('/waiting/:id', async (req, res) => {
+  try {
+    const removed = await WaitingCheckout.findByIdAndDelete(req.params.id);
+    if (!removed) {
+      return res.status(404).json({
+        success: false,
+        message: 'Waiting checkout entry not found'
+      });
+    }
+    res.json({
+      success: true,
+      message: 'Waiting checkout entry deleted successfully'
+    });
+  } catch (error) {
+    console.error('Error deleting waiting checkout:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error deleting waiting checkout',
+      error: error.message
+    });
+  }
+});
+
+router.delete('/waiting', async (req, res) => {
+  try {
+    const result = await WaitingCheckout.deleteMany({ status: { $ne: 'converted' } });
+    res.json({
+      success: true,
+      message: `Cleared ${result.deletedCount} waiting entries`
+    });
+  } catch (error) {
+    console.error('Error clearing waiting checkouts:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error clearing waiting checkouts',
       error: error.message
     });
   }
@@ -636,6 +710,12 @@ router.delete('/users/:id', async (req, res) => {
 // Admin dashboard stats
 router.get('/stats', async (req, res) => {
   try {
+    const paidOrderFilter = {
+      $or: [
+        { paymentStatus: 'paid' },
+        { paymentMethod: 'cod', status: { $ne: 'cancelled' } }
+      ]
+    };
     const [
       totalProducts,
       activeProducts,
@@ -644,20 +724,22 @@ router.get('/stats', async (req, res) => {
       pendingOrders,
       totalCategories,
       totalCustomDesigns,
-      pendingCustomDesigns
+      pendingCustomDesigns,
+      waitingCount
     ] = await Promise.all([
       Product.countDocuments(),
       Product.countDocuments({ isActive: true }),
       User.countDocuments(),
-      Order.countDocuments(),
-      Order.countDocuments({ status: 'pending' }),
+      Order.countDocuments(paidOrderFilter),
+      Order.countDocuments({ ...paidOrderFilter, status: 'pending' }),
       Category.countDocuments({ isActive: true }),
       CustomDesign.countDocuments(),
-      CustomDesign.countDocuments({ status: 'pending' })
+      CustomDesign.countDocuments({ status: 'pending' }),
+      WaitingCheckout.countDocuments({ status: { $ne: 'converted' } })
     ]);
 
     // Get recent orders
-    const recentOrders = await Order.find()
+    const recentOrders = await Order.find(paidOrderFilter)
       .populate('userId', 'fullName email') // FIXED: use userId instead of user if model uses userId
       .sort({ createdAt: -1 })
       .limit(5)
@@ -698,7 +780,8 @@ router.get('/stats', async (req, res) => {
         recentOrders,
         lowStockProducts,
         totalCustomDesigns,
-        pendingCustomDesigns
+        pendingCustomDesigns,
+        waitingCount
       }
     });
   } catch (error) {
@@ -816,7 +899,8 @@ router.post('/reset-db', async (req, res) => {
     // 2. Reset Orders
     if (orders || all) {
       await Order.deleteMany({});
-      results.orders = 'All orders deleted';
+      await WaitingCheckout.deleteMany({});
+      results.orders = 'All orders and waiting checkouts deleted';
     }
 
     // 3. Reset Reviews

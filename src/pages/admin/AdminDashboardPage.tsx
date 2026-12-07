@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
-import { Package, ShoppingCart, Users, DollarSign, RefreshCw, AlertCircle, Trash2, Palette } from 'lucide-react';
+import { Package, ShoppingCart, Users, DollarSign, RefreshCw, AlertCircle, Trash2, Palette, Clock } from 'lucide-react';
 import { apiService } from '../../lib/mongodb';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 
@@ -13,6 +13,7 @@ interface Stats {
   totalRevenue: number;
   totalCustomDesigns?: number;
   pendingCustomDesigns?: number;
+  waitingCount?: number;
 }
 
 interface AdminDashboardPageProps {
@@ -89,7 +90,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       const result = await response.json();
 
       if (result.success && result.data) {
-        const { totalProducts, activeProducts, totalOrders, pendingOrders, totalUsers, totalRevenue, totalCustomDesigns, pendingCustomDesigns } = result.data;
+        const { totalProducts, activeProducts, totalOrders, pendingOrders, totalUsers, totalRevenue, totalCustomDesigns, pendingCustomDesigns, waitingCount } = result.data;
         setStats({
           totalProducts: totalProducts || 0,
           activeProducts: activeProducts || 0,
@@ -99,6 +100,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
           totalRevenue: totalRevenue || 0,
           totalCustomDesigns: totalCustomDesigns || 0,
           pendingCustomDesigns: pendingCustomDesigns || 0,
+          waitingCount: waitingCount || 0,
         });
         setAdminAccess(true);
         setLastUpdated(new Date());
@@ -201,6 +203,15 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       disabled: !adminAccess,
     },
     {
+      title: 'Waiting Checkouts',
+      value: stats.waitingCount || 0,
+      subtitle: 'Unpaid checkout users',
+      icon: Clock,
+      color: 'bg-amber-500',
+      target: 'admin-waiting',
+      disabled: !adminAccess,
+    },
+    {
       title: 'Custom Designs',
       value: stats.totalCustomDesigns || 0,
       subtitle: `${stats.pendingCustomDesigns || 0} pending`,
@@ -224,6 +235,13 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       description: 'View and update order status',
       target: 'admin-orders',
       icon: ShoppingCart,
+      disabled: !adminAccess,
+    },
+    {
+      title: 'Waiting Checkouts',
+      description: 'View users who started checkout without paying',
+      target: 'admin-waiting',
+      icon: Clock,
       disabled: !adminAccess,
     },
     {

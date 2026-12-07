@@ -297,7 +297,7 @@ export function ProductPage({ slug, onNavigate }: ProductPageProps) {
     }
     setPincodeStatus({
       type: 'success',
-      message: `Delivery available to ${clean} in 4–6 business days. Cash on delivery & Gift packing available.`
+      message: `Delivery available to ${clean} in 4–6 business days. Gift packing available.`
     });
   };
 
@@ -678,7 +678,7 @@ export function ProductPage({ slug, onNavigate }: ProductPageProps) {
             <div className="md:hidden bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-2">
               <span className="font-semibold text-xs md:text-sm text-gray-900 block flex items-center gap-1.5">
                 <Truck className="w-4 h-4 text-gray-700 flex-shrink-0" />
-                <span>Check Delivery & COD Availability</span>
+                <span>Check Delivery Availability</span>
               </span>
               <form onSubmit={handlePincodeCheck} className="flex gap-2">
                 <input
@@ -718,7 +718,7 @@ export function ProductPage({ slug, onNavigate }: ProductPageProps) {
               <div className="border border-gray-200 bg-gray-50/50 rounded-xl p-2.5 flex flex-col items-center justify-center">
                 <ShieldCheck className="w-4 h-4 text-gray-800 mb-1" />
                 <span className="block font-bold text-gray-900">Secure</span>
-                <span className="text-[11px] text-gray-500">UPI, Cards, COD</span>
+                <span className="text-[11px] text-gray-500">UPI, Cards, NetBanking</span>
               </div>
             </div>
 

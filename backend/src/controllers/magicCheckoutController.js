@@ -165,7 +165,7 @@ export const getShippingInfo = async (req, res) => {
     // Free shipping Pan-India above ₹999 (99900 paise)
     const isFreeShipping = totalPaise >= 99900;
     const shippingFeeRupees = isFreeShipping ? 0 : 69;
-    const isCodAvailable = totalPaise > 0 ? totalPaise <= 300000 : true; // Under ₹3,000
+    const isCodAvailable = false; // Prepaid only (COD disabled)
 
     const addressList = Array.isArray(addresses) && addresses.length > 0
       ? addresses
